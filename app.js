@@ -142,6 +142,7 @@ var I18N = {
     deleteNightConfirm: "Supprimer cette soirée de l'historique ? Le Mur ne change pas.",
     yesDelete: "Oui, supprimer",
     nightDeleted: "Soirée supprimée",
+    deletedNights: "Soirées supprimées", restoreNight: "Remettre", purgeNight: "Effacer pour de bon", nightBack: "Soirée remise, avec tout son historique", trashHint: "Retrouvées dans les sauvegardes de l'appli. « Remettre » la replace dans les soirées, le Mur et le Classement.",
     // fiche joueur
     profile: "Fiche joueur",
     statRounds: "Manches gagnées",
@@ -402,6 +403,7 @@ var I18N = {
     deleteNightConfirm: "Delete this night from history? The Wall stays the same.",
     yesDelete: "Yes, delete",
     nightDeleted: "Night deleted",
+    deletedNights: "Deleted nights", restoreNight: "Restore", purgeNight: "Erase for good", nightBack: "Night restored with its full history", trashHint: "Found in the app's backups. “Restore” puts it back in nights, the Wall and the Ranking.",
     profile: "Player card",
     statRounds: "Rounds won",
     statNights: "Nights played",
@@ -983,7 +985,7 @@ function vibrate(pattern) {
 }
 
 /* ================= Stockage fiable, sauvegardes, export ================= */
-var APP_VERSION = "3.7";
+var APP_VERSION = "3.8";
 var DB_KEY = "killer_db_v2";
 var BACKUPS_KEY = "killer_backups_v2";
 var LEGACY_KEYS = { session: "killer_session_v3", stats: "killer_stats_v1", rulebook: "killer_rulebook_v1" };
@@ -1000,6 +1002,8 @@ function defaultDb() {
     jokerbook: [],
     jokerEdits: {},
     history: [],
+    trash: [],
+    purged: [],
     players: {},
     undo: [],
     settings: { sound: true, haptics: true, wakeLock: true, lastExportAt: 0, lastAutoBackupAt: 0, lang: null, lastBullet: true, rivalries: false, trophies: false, chrono: false, chronoSecs: 30 }
@@ -1023,6 +1027,8 @@ function normalizeDb(o) {
   d.jokerbook = Array.isArray(o.jokerbook) ? o.jokerbook.filter(function (j) { return j && typeof j.text === "string" && (j.kind === "bonus" || j.kind === "malus"); }) : [];
   d.rulebook = Array.isArray(o.rulebook) ? o.rulebook.filter(function (r) { return r && typeof r.text === "string"; }).map(function (r) { return { id: r.id || uid(), text: r.text }; }) : [];
   d.history = Array.isArray(o.history) ? o.history.filter(function (h) { return h && h.id && Array.isArray(h.players); }) : [];
+  d.trash = Array.isArray(o.trash) ? o.trash.filter(function (h) { return h && h.id && Array.isArray(h.players); }) : [];
+  d.purged = Array.isArray(o.purged) ? o.purged.filter(function (x) { return typeof x === "string"; }) : [];
   d.players = isPlainObject(o.players) ? o.players : {};
   d.undo = Array.isArray(o.undo) ? o.undo.filter(function (u) { return u && u.session && u.stats; }).slice(-15) : [];
   d.settings = Object.assign(d.settings, isPlainObject(o.settings) ? o.settings : {});
@@ -1418,6 +1424,47 @@ function upsertSoiree() {
     if (db.history[i].id === rec.id) { db.history[i] = rec; return; }
   }
   db.history.push(rec);
+}
+
+/* ---- Soirées supprimées : on les retrouve (corbeille, sauvegardes auto, journal des manches) ---- */
+function deletedNights() {
+  var inHist = {}, found = {};
+  db.history.forEach(function (h) { inHist[h.id] = true; });
+  (db.purged || []).forEach(function (id) { inHist[id] = true; });
+  if (state.soireeId && state.phase === "setup") {} // rien
+  function offer(rec, src) {
+    if (!rec || !rec.id || inHist[rec.id] || !Array.isArray(rec.players)) return;
+    var cur = found[rec.id];
+    var score = function (r) { return (r.rounds || 0) * 1e13 + (r.updatedAt || 0); };
+    if (!cur || (cur.src === "log" && src !== "log") || (cur.src !== "log" && src !== "log" && score(rec) > score(cur.rec))) found[rec.id] = { rec: clone(rec), src: src };
+  }
+  (db.trash || []).forEach(function (h) { offer(h, "trash"); });
+  readBackups().forEach(function (b) { var d = b && b.data; if (d && Array.isArray(d.history)) d.history.forEach(function (h) { offer(h, "backup"); }); });
+  // dernier recours : on reconstruit à partir du journal des manches
+  var bySid = {};
+  (stats.roundLog || []).forEach(function (r) { if (r.sid && !inHist[r.sid]) (bySid[r.sid] = bySid[r.sid] || []).push(r); });
+  Object.keys(bySid).forEach(function (sid) {
+    var log = bySid[sid], wins = {}, order = [];
+    log.forEach(function (r) { (r.p || []).concat([r.w]).forEach(function (n) { if (!(n in wins)) { wins[n] = 0; order.push(n); } }); wins[r.w]++; });
+    var rec = { id: sid, startedAt: log[0].at, updatedAt: log[log.length - 1].at, finished: true, rounds: log.length,
+      players: order.map(function (n) { return { name: n, ball: null, wins: wins[n] }; }), rules: [] };
+    if (!found[sid]) offer(rec, "log");
+    else if ((found[sid].rec.rounds || 0) < log.length) { // le journal en sait plus : on complète les manches
+      var r0 = found[sid].rec, byName = {};
+      r0.players.forEach(function (p) { byName[p.name] = p; });
+      rec.players.forEach(function (p) { if (byName[p.name]) byName[p.name].wins = Math.max(byName[p.name].wins || 0, p.wins); else r0.players.push(p); });
+      r0.rounds = log.length;
+    }
+  });
+  return Object.keys(found).map(function (k) { return found[k].rec; }).sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
+}
+function restoreNight(id) {
+  var rec = deletedNights().filter(function (h) { return h.id === id; })[0];
+  if (!rec) return;
+  rec.players.forEach(function (p) { if (!p.ball) { var c = favoriteCardFor(p.name); if (c) p.ball = c; } });
+  db.history.push(rec);
+  db.trash = (db.trash || []).filter(function (h) { return h.id !== id; });
+  persist(); toast(t("nightBack")); vibrate(15);
 }
 
 /* ---- Annulation ---- */
@@ -2687,9 +2734,20 @@ function renderRanking() {
   }).join("");
   return toggle + '<p class="lead center">' + esc(by === "rounds" ? t("rankRoundsLead") : t("rankNightsLead")) + '</p>' + podium + (rest ? '<ul class="rList">' + rest + '</ul>' : "");
 }
+function trashHtml() {
+  var del = deletedNights();
+  if (!del.length) return "";
+  var body = ui.trashOpen ? '<p class="hint">' + esc(t("trashHint")) + '</p><div class="trashList">' + del.map(function (h) {
+    var ranked = h.players.slice().sort(function (a, b) { return (b.wins || 0) - (a.wins || 0); });
+    return '<div class="trashRow" data-key="tr-' + h.id + '"><div class="trTxt"><b>' + esc(fmtDate(h.startedAt)) + '</b><small>' + esc(ranked.map(function (p) { return p.name + " " + (p.wins || 0); }).join(" · ")) + '</small></div>' +
+      '<button class="btn btnSmall" ' + btnAttr("restore-night", 'data-id="' + h.id + '"') + '>' + esc(t("restoreNight")) + '</button>' +
+      '<button class="iconBtn" ' + btnAttr("purge-night", 'data-id="' + h.id + '" aria-label="' + esc(t("purgeNight")) + '"') + '>' + icon("trash", 16) + '</button></div>';
+  }).join("") + '</div>' : "";
+  return '<div class="trashBox" data-key="trash"><button class="btn btnText" ' + btnAttr("toggle-trash") + '>' + icon("undo", 16) + esc(t("deletedNights")) + ' (' + del.length + ')</button>' + body + '</div>';
+}
 function renderNights() {
   var list = db.history.slice().sort(function (a, b) { return (b.startedAt || 0) - (a.startedAt || 0); });
-  if (!list.length) return emptyState("calendar", t("noNights"));
+  if (!list.length) return emptyState("calendar", t("noNights")) + trashHtml();
   var totalRounds = 0;
   list.forEach(function (h) { totalRounds += h.rounds || 0; });
   var head = '<div class="tiles"><div class="tile"><b>' + list.length + '</b><span>' + esc(tn("nightsWord", list.length).replace(/^\d+\s*/, "")) + '</span></div><div class="tile"><b>' + totalRounds + '</b><span>' + esc(tn("roundsWord", totalRounds).replace(/^\d+\s*/, "")) + '</span></div></div>';
@@ -2714,7 +2772,7 @@ function renderNights() {
       '<span class="nSub">' + esc(tn("playersCount", h.players.length)) + ' · ' + esc(tn("roundsWon", h.rounds || 0)) + '</span>' +
       '<span class="nWin">' + (kings.length ? crownSvg(16, "inline") + esc(kings.join(" & ")) + ' <b>' + ranked[0].wins + '</b>' : esc(t("noWinner"))) + '</span>' + icon("chevron", 16, "nChev") + '</button>' + detail + '</div>';
   }).join("");
-  return head + '<div class="nList">' + cards + '</div>';
+  return head + '<div class="nList">' + cards + '</div>' + trashHtml();
 }
 function renderLegends() {
   var tab = ui.legendsTab === "soirees" ? "soirees" : (ui.legendsTab === "rank" ? "rank" : "mur");
@@ -3171,7 +3229,11 @@ function onClick(e) {
     case "toggle-soiree": ui.expandedSoiree = ui.expandedSoiree === id ? null : id; ui.confirmDeleteSoiree = null; break;
     case "ask-delete-soiree": ui.confirmDeleteSoiree = id; break;
     case "cancel-delete-soiree": ui.confirmDeleteSoiree = null; break;
+    case "toggle-trash": ui.trashOpen = !ui.trashOpen; break;
+    case "restore-night": restoreNight(id); break;
+    case "purge-night": db.purged = (db.purged || []).concat([id]); db.trash = (db.trash || []).filter(function (h) { return h.id !== id; }); persist(); break;
     case "confirm-delete-soiree":
+      db.trash = (db.trash || []).concat(db.history.filter(function (h) { return h.id === id; }));
       db.history = db.history.filter(function (h) { return h.id !== id; });
       ui.confirmDeleteSoiree = null; ui.expandedSoiree = null; persist(); toast(t("nightDeleted")); break;
     case "ask-reset-stats": ui.confirmingReset = true; break;

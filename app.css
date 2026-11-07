@@ -662,3 +662,11 @@ button.rRow:active{transform:scale(.985);}
 .presetItem .tick{flex:none;width:24px;height:24px;border-radius:7px;border:1.5px solid var(--line2);display:flex;align-items:center;justify-content:center;color:var(--btnText);}
 .presetItem.on{border-color:var(--gold);background:rgba(244,207,117,.12);}
 .presetItem.on .tick{background:linear-gradient(180deg,#F8D987,#C9963A);border-color:transparent;}
+
+/* Soirées supprimées */
+.trashBox { margin: 22px 0 8px; text-align: center; }
+.trashBox .hint { text-align: left; margin: 6px 2px 10px; }
+.trashList { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.trashRow { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(201,162,74,.25); }
+.trTxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.trTxt small { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
