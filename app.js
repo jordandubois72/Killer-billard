@@ -242,6 +242,12 @@ var I18N = {
     tShieldArmed: "{name} est protégé : sa prochaine vie perdue ne compte pas", tSecondArmed: "{name} retente en bande : ce raté ne coûte pas de vie",
     tShieldUsed: "{joker} : {name} ne perd pas de vie", tBountyArmed: "{name} : son prochain raté coûte 2 vies", tBountyHit: "Tête mise à prix : {name} perd 2 vies",
     tagShield: "Protégé", tagBounty: "Vie ×2", jkNamePh: "Nom du joker", jkTextPh: "Ce qu'il fait", jkReset: "Texte d'origine", jokerAuto: "Effet automatique",
+    managePlayers: "Joueurs de la soirée", managePlayersHint: "Quelqu'un s'en va ? Retire-le : ses manches gagnées restent dans la soirée, et la partie continue avec les autres.",
+    removeFromNight: "Retirer", bringBack: "Faire revenir", leftTag: "Parti", leftNight: "A quitté la soirée",
+    tLeft: "{name} quitte la soirée", tBackNight: "{name} revient : il rejoue dès la prochaine manche (ou Réintégrer)", uLeft: "{name} quitte la soirée", uBackNight: "{name} revient",
+    needTwo: "Il faut au moins 2 joueurs pour continuer.",
+    startRules: "Règles de la soirée", nightRulesHint: "Ajoute dès le départ des règles du Livre (facultatif).", addBookRules: "Ajouter des règles du Livre",
+    pickRulesTitle: "Règles du Livre", pickRulesHint: "Touche les règles à appliquer dès la première manche.", done: "Terminé", noBookRules: "Le Livre est vide pour l'instant.",
     tImageSaved: "Image enregistrée ✓",
     resetAll: "Tout remettre à zéro",
     resetQ: "Tout remettre à zéro ?",
@@ -492,6 +498,12 @@ var I18N = {
     tShieldArmed: "{name} is protected: their next lost life doesn't count", tSecondArmed: "{name} retries off a cushion: this miss costs no life",
     tShieldUsed: "{joker}: {name} keeps their life", tBountyArmed: "{name}: their next miss costs 2 lives", tBountyHit: "Price on your head: {name} loses 2 lives",
     tagShield: "Protected", tagBounty: "Life ×2", jkNamePh: "Joker name", jkTextPh: "What it does", jkReset: "Original text", jokerAuto: "Automatic effect",
+    managePlayers: "Tonight's players", managePlayersHint: "Someone leaving? Remove them: their rounds won stay in the night and the game goes on with the others.",
+    removeFromNight: "Remove", bringBack: "Bring back", leftTag: "Left", leftNight: "Left the night",
+    tLeft: "{name} leaves the night", tBackNight: "{name} is back: plays from the next round (or Bring back)", uLeft: "{name} leaves", uBackNight: "{name} comes back",
+    needTwo: "You need at least 2 players to go on.",
+    startRules: "Rules for tonight", nightRulesHint: "Add rules from the Book right from the start (optional).", addBookRules: "Add rules from the Book",
+    pickRulesTitle: "Rules from the Book", pickRulesHint: "Tap the rules to apply from the first round.", done: "Done", noBookRules: "The Book is empty for now.",
     tImageSaved: "Image saved ✓",
     resetAll: "Reset everything",
     resetQ: "Reset everything?",
@@ -971,7 +983,7 @@ function vibrate(pattern) {
 }
 
 /* ================= Stockage fiable, sauvegardes, export ================= */
-var APP_VERSION = "3.6";
+var APP_VERSION = "3.7";
 var DB_KEY = "killer_db_v2";
 var BACKUPS_KEY = "killer_backups_v2";
 var LEGACY_KEYS = { session: "killer_session_v3", stats: "killer_stats_v1", rulebook: "killer_rulebook_v1" };
@@ -1367,6 +1379,8 @@ var ui = {
   rankBy: "rounds",
   ruleAlert: null,      // { id, balls:[n], rules:[text] } rappel après une boule citée par une règle
   tableOpen: false,
+  playersOpen: false,   // feuille « Joueurs de la soirée »
+  startRulesOpen: false,
   roundChoice: null,    // "rule" | "joker" en fin de manche
   jokerDraw: null,      // { key, kind, target }
   bookTab: "rules",
@@ -1520,6 +1534,76 @@ function confirmDealt() {
 function flashRow(id, kind) {
   ui.flash = { id: id, kind: kind };
   setTimeout(function () { if (ui.flash && ui.flash.id === id) { ui.flash = null; render(); } }, kind === "elim" ? 900 : 650);
+}
+
+/* ---- Joueurs qui partent / reviennent en cours de soirée ---- */
+function inNight() { return state.players.filter(function (p) { return !p.left; }); }
+function leaveNight(id) {
+  var p = playerById(id);
+  if (!p || p.left) return;
+  if (inNight().length <= 2) { toast(t("needTwo")); return; }
+  pushUndo(t("uLeft", { name: p.name }));
+  if (ui.timer && ui.timer.id === id) stopChrono();
+  if (ui.spotlight && ui.spotlight.id === id) ui.spotlight = null;
+  var players = state.players.map(function (x) { return x.id === id ? Object.assign({}, x, { left: true, lives: 0, skip: 0 }) : x; });
+  var tourCards = state.tourCards.filter(function (c) { return c.id !== id; });
+  var cur = state.currentTurnId === id ? null : state.currentTurnId;
+  var jokers = (state.jokers || []).filter(function (j) { return j.owner !== id; });
+  var active = players.filter(function (x) { return x.lives > 0; });
+  if (state.phase === "game" && active.length === 1) {
+    // il ne reste qu'un joueur en vie dans la manche : il la remporte
+    var w = active[0];
+    var before = trophySnapshot([w.name]);
+    recordRoundWin(w.name, players.filter(function (x) { return !x.left || x.id === id; }).map(function (x) { return x.name; }), { l: w.lives, rv: !!w.revived });
+    stopChrono(); playWinSound();
+    update({ players: players.map(function (x) { return x.id === w.id ? Object.assign({}, x, { wins: x.wins + 1 }) : x; }), tourCards: tourCards, jokers: jokers, phase: "roundEnd", roundWinnerId: w.id, currentTurnId: null });
+    announceTrophies(before);
+  } else {
+    update({ players: players, tourCards: tourCards, currentTurnId: cur, jokers: jokers });
+  }
+  toast(t("tLeft", { name: p.name }), { undo: true });
+}
+function backToNight(id) {
+  var p = playerById(id);
+  if (!p || !p.left) return;
+  pushUndo(t("uBackNight", { name: p.name }));
+  update({ players: state.players.map(function (x) { return x.id === id ? Object.assign({}, x, { left: false, lives: 0 }) : x; }) });
+  toast(t("tBackNight", { name: p.name }), { undo: true });
+}
+function renderPlayersSheet() {
+  if (!ui.playersOpen || ui.activeTab !== "play" || (state.phase !== "game" && state.phase !== "roundEnd")) return "";
+  var rows = state.players.map(function (p) {
+    return '<li class="mpRow' + (p.left ? " gone" : "") + '" data-key="mp-' + p.id + '">' + avatar(p.ball, 44, p.name) + '<span class="mpName">' + esc(p.name) + (p.left ? '<small>' + esc(t("leftNight")) + '</small>' : '<small>' + esc(tn("roundsWon", p.wins)) + '</small>') + '</span>' +
+      (p.left ? '<button class="btn btnSmall" ' + btnAttr("back-night", 'data-id="' + p.id + '"') + '>' + esc(t("bringBack")) + '</button>'
+        : '<button class="btn btnSmall danger" ' + btnAttr("leave-night", 'data-id="' + p.id + '"') + (inNight().length <= 2 ? " disabled" : "") + '>' + esc(t("removeFromNight")) + '</button>') + '</li>';
+  }).join("");
+  return '<div class="overlay sheetBg" data-key="players-sheet" ' + btnAttr("players-close", 'data-self="1"') + '><div class="sheet" data-stop="1"><div class="sheetGrab"></div>' +
+    '<div class="sheetHead"><h2 class="sheetTitle">' + esc(t("managePlayers")) + '</h2><button class="iconBtn round" ' + btnAttr("players-close", 'aria-label="' + esc(t("close")) + '"') + '>' + icon("close", 18) + '</button></div>' +
+    '<p class="hint">' + esc(t("managePlayersHint")) + '</p><ul class="mpList">' + rows + '</ul></div></div>';
+}
+/* ---- Règles du Livre choisies avant de lancer la soirée ---- */
+function toggleStartRule(text) {
+  var has = state.rules.some(function (r) { return r.text === text; });
+  update({ rules: has ? state.rules.filter(function (r) { return r.text !== text; }) : state.rules.concat([{ text: text, round: 1 }]) });
+}
+function startRulesHtml() {
+  if (!opt("houseRules")) return "";
+  var list = state.rules.length ? '<ul class="ruleList">' + state.rules.map(function (r, i) {
+    return '<li class="ruleItem startRule"><span>' + esc(r.text) + '</span><button class="iconBtn" ' + btnAttr("start-rule-toggle", 'data-i="' + i + '" aria-label="' + esc(t("delete")) + '"') + '>' + icon("close", 16) + '</button></li>';
+  }).join("") + '</ul>' : '<p class="hint">' + esc(t("nightRulesHint")) + '</p>';
+  return '<section class="panel startRulesPanel"><div class="panelHead"><h2 class="panelTitle">' + esc(t("startRules")) + '</h2>' + (state.rules.length ? '<span class="countPill">' + esc(tn("rules", state.rules.length)) + '</span>' : "") + '</div>' + list +
+    '<button class="presetToggle" ' + btnAttr("start-rules-open") + '>' + icon("book", 16) + esc(t("addBookRules")) + '</button></section>';
+}
+function renderStartRulesSheet() {
+  if (!ui.startRulesOpen || ui.activeTab !== "play" || state.phase !== "setup") return "";
+  var all = rulePresets();
+  var items = all.length ? '<ul class="presetList tall">' + all.map(function (r, i) {
+    var on = state.rules.some(function (x) { return x.text === r; });
+    return '<li><button class="presetItem pick' + (on ? " on" : "") + '" ' + btnAttr("start-rule-pick", 'data-i="' + i + '"') + '><span class="tick">' + (on ? icon("check", 16) : "") + '</span>' + esc(r) + '</button></li>';
+  }).join("") + '</ul>' : '<p class="hint">' + esc(t("noBookRules")) + '</p>';
+  return '<div class="overlay sheetBg" data-key="startrules-sheet" ' + btnAttr("start-rules-close", 'data-self="1"') + '><div class="sheet" data-stop="1"><div class="sheetGrab"></div>' +
+    '<div class="sheetHead"><h2 class="sheetTitle">' + esc(t("pickRulesTitle")) + '</h2><button class="iconBtn round" ' + btnAttr("start-rules-close", 'aria-label="' + esc(t("close")) + '"') + '>' + icon("close", 18) + '</button></div>' +
+    '<p class="hint">' + esc(t("pickRulesHint")) + '</p>' + items + '<button class="btn btnPrimary" ' + btnAttr("start-rules-close") + '>' + esc(t("done")) + '</button></div></div>';
 }
 
 /* ---- Jokers ---- */
@@ -1807,8 +1891,8 @@ function startNewTour() {
 function nextRound() {
   pushUndo(t("uNextRound"));
   stopChrono();
-  var players = state.players.map(function (p) { return Object.assign({}, p, { lives: 3, revived: false, skip: 0, pots: 0 }); });
-  var tourCards = shuffle(players.map(function (p) { return p.id; })).map(function (id) { return { id: id, up: false }; });
+  var players = state.players.map(function (p) { return Object.assign({}, p, { lives: p.left ? 0 : 3, revived: false, skip: 0, pots: 0 }); });
+  var tourCards = shuffle(players.filter(function (p) { return !p.left; }).map(function (p) { return p.id; })).map(function (id) { return { id: id, up: false }; });
   ui.ruleAlert = null;
   var jokers = commitJoker(players);
   update({ jokers: jokers, players: players, phase: "game", round: state.round + 1, roundWinnerId: null, currentTurnId: null, tour: 1, tourCards: tourCards, table: freshTable() });
@@ -2278,7 +2362,7 @@ function renderSetup() {
     (chips ? '<div class="label">' + esc(t("regulars")) + '</div><div class="chips">' + chips + '</div>' : "") +
     (rows ? '<ul class="pList">' + rows + '</ul>' : "") +
     (hint ? '<p class="hint">' + esc(hint) + '</p>' : "") +
-    '</section>' +
+    '</section>' + startRulesHtml() +
     '<button class="btn btnPrimary btnLg" ' + btnAttr("start-game") + (canStart ? "" : " disabled") + '>' + esc(t("startGame")) + '</button>';
 }
 
@@ -2372,7 +2456,7 @@ function tourCardHtml(c, i) {
 
 function renderGameScreen() {
   var players = state.players, cur = state.currentTurnId, ended = state.phase === "roundEnd";
-  var rows = players.map(function (p) {
+  var rows = players.filter(function (p) { return !p.left; }).map(function (p) {
     var out = p.lives <= 0, isTurn = cur === p.id && !out;
     var fl = ui.flash && ui.flash.id === p.id ? " fx-" + ui.flash.kind : "";
     var controls = ended ? "" : (out
@@ -2399,10 +2483,11 @@ function renderGameScreen() {
   var sorted = players.slice().sort(function (a, b) { return b.wins - a.wins; });
   var board = sorted.some(function (p) { return p.wins > 0; })
     ? '<section class="board" data-key="board"><div class="label">' + esc(t("nightRanking")) + '</div><div class="boardRow">' +
-      sorted.map(function (p, i) { return '<span class="boardItem' + (i === 0 && p.wins > 0 ? " lead" : "") + '">' + esc(p.name) + '<b>' + p.wins + '</b></span>'; }).join("") + '</div></section>' : "";
+      sorted.map(function (p, i) { return '<span class="boardItem' + (i === 0 && p.wins > 0 ? " lead" : "") + (p.left ? " gone" : "") + '">' + esc(p.name) + '<b>' + p.wins + '</b></span>'; }).join("") + '</div></section>' : "";
 
   return renderUndoBar() + (ended ? "" : tableStripHtml() + ruleAlertHtml()) + '<ul class="gList">' + rows + '</ul>' + tour + board +
-    '<button class="btn btnText" ' + btnAttr("end-session") + '>' + esc(t("endNight")) + '</button>';
+    '<div class="gameLinks"><button class="btn btnText" ' + btnAttr("players-open") + '>' + icon("edit", 15) + esc(t("managePlayers")) + '</button>' +
+    '<button class="btn btnText" ' + btnAttr("end-session") + '>' + esc(t("endNight")) + '</button></div>';
 }
 
 /* ---- Carte piochée en grand ---- */
@@ -2856,7 +2941,7 @@ function buildApp() {
     body = renderGameScreen();
   } else if (state.phase === "finished") { header = heroHeader(); body = renderFinal(); }
 
-  var overlays = renderDealHero() + renderSpotlight() + renderTableSheet() + renderRoundEnd() + renderRulesSheet() + renderProfileSheet() + renderModal();
+  var overlays = renderDealHero() + renderSpotlight() + renderTableSheet() + renderPlayersSheet() + renderStartRulesSheet() + renderRoundEnd() + renderRulesSheet() + renderProfileSheet() + renderModal();
   return '<div class="shell" data-key="shell">' + header + '<main class="screen" data-key="screen-' + screenId() + '">' + body + '</main></div>' +
     renderBottomNav() + '<div class="overlays" data-key="overlays">' + overlays + '</div>' +
     '<svg width="0" height="0" style="position:absolute" aria-hidden="true" data-key="pbdefs"><defs><linearGradient id="jkGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F8D987"/><stop offset="1" stop-color="#C28C30"/></linearGradient><linearGradient id="jkRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E25543"/><stop offset="1" stop-color="#8E2016"/></linearGradient><radialGradient id="pbShine" cx="34%" cy="28%" r="72%"><stop offset="0" stop-color="#fff" stop-opacity=".6"/><stop offset=".42" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></radialGradient></defs></svg>';
@@ -2995,7 +3080,7 @@ function onClick(e) {
   switch (action) {
     case "set-tab":
       if (ui.activeTab !== el.getAttribute("data-tab")) vibrate(6);
-      ui.activeTab = el.getAttribute("data-tab"); ui.confirmingReset = false; ui.notice = null; ui.profile = null; ui.spotlight = null; ui.tableOpen = false; break;
+      ui.activeTab = el.getAttribute("data-tab"); ui.confirmingReset = false; ui.notice = null; ui.profile = null; ui.spotlight = null; ui.tableOpen = false; ui.playersOpen = false; ui.startRulesOpen = false; break;
     case "set-lang": db.settings.lang = el.getAttribute("data-lang"); persist(); break;
     case "set-rank-by": ui.rankBy = el.getAttribute("data-by"); break;
     case "open-profile": ui.profile = el.getAttribute("data-name"); vibrate(8); break;
@@ -3031,6 +3116,14 @@ function onClick(e) {
     case "add-player": addPlayersFromInput(); render(); focusName(); return;
     case "add-known": addPlayerByName(el.getAttribute("data-name")); break;
     case "remove-player": removePlayer(id); break;
+    case "players-open": ui.playersOpen = true; break;
+    case "players-close": ui.playersOpen = false; break;
+    case "leave-night": leaveNight(id); break;
+    case "back-night": backToNight(id); break;
+    case "start-rules-open": ui.startRulesOpen = true; break;
+    case "start-rules-close": ui.startRulesOpen = false; break;
+    case "start-rule-pick": toggleStartRule(rulePresets()[Number(el.getAttribute("data-i"))]); break;
+    case "start-rule-toggle": var sr = state.rules[Number(el.getAttribute("data-i"))]; if (sr) toggleStartRule(sr.text); break;
     case "start-game": startGame(); break;
     case "pick-dealing-card": pickDealingCard(Number(el.getAttribute("data-number"))); break;
     case "confirm-dealing-pick": confirmDealingPick(); break;
