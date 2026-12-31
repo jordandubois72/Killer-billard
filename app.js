@@ -251,6 +251,7 @@ var I18N = {
     pickRulesTitle: "Règles du Livre", pickRulesHint: "Touche les règles à appliquer dès la première manche.", done: "Terminé", noBookRules: "Le Livre est vide pour l'instant.",
     tImageSaved: "Image enregistrée ✓",
     resetAll: "Tout remettre à zéro",
+    modeTitle: "Mode de jeu", modeIrl: "IRL Mode", modeHint: "Tu peux passer au Digital Mode (8-ball sur le téléphone) quand tu veux.", modeSwitch: "Changer",
     resetQ: "Tout remettre à zéro ?",
     resetText: "Idéal pour repartir sur une base propre après des parties de test.",
     resetGone: "Effacés : le Mur des Légendes, les classements, toutes les soirées, les séries, les trophées, les joueurs habituels et la partie en cours.",
@@ -508,6 +509,7 @@ var I18N = {
     pickRulesTitle: "Rules from the Book", pickRulesHint: "Tap the rules to apply from the first round.", done: "Done", noBookRules: "The Book is empty for now.",
     tImageSaved: "Image saved ✓",
     resetAll: "Reset everything",
+    modeTitle: "Game mode", modeIrl: "IRL Mode", modeHint: "Switch to Digital Mode (8-ball on your phone) any time.", modeSwitch: "Switch",
     resetQ: "Reset everything?",
     resetText: "Perfect to start fresh after some test games.",
     resetGone: "Erased: the Wall of Legends, rankings, every night, streaks, trophies, regular players and the current game.",
@@ -985,7 +987,7 @@ function vibrate(pattern) {
 }
 
 /* ================= Stockage fiable, sauvegardes, export ================= */
-var APP_VERSION = "3.8";
+var APP_VERSION = "4.0";
 var DB_KEY = "killer_db_v2";
 var BACKUPS_KEY = "killer_backups_v2";
 var LEGACY_KEYS = { session: "killer_session_v3", stats: "killer_stats_v1", rulebook: "killer_rulebook_v1" };
@@ -2916,7 +2918,8 @@ function renderSettings() {
       return '<button class="segBtn' + (cur === o[0] ? " on" : "") + '" ' + btnAttr(action, attr + '="' + o[0] + '"') + '>' + esc(o[1]) + '</button>';
     }).join("") + '</div>';
   };
-  return (!isStandalone() ? group(t("install"), '<div class="sRow"><div class="sHint">' + esc(t("installText")) + '</div></div>') : "") +
+  return group(t("modeTitle"), '<div class="sRow"><div class="sText"><div class="sLabel">' + esc(t("modeIrl")) + '</div><div class="sHint">' + esc(t("modeHint")) + '</div></div><button class="btn btnSmall" ' + btnAttr("switch-mode") + '>' + esc(t("modeSwitch")) + '</button></div>') +
+    (!isStandalone() ? group(t("install"), '<div class="sRow"><div class="sHint">' + esc(t("installText")) + '</div></div>') : "") +
     group(t("appearance"), '<div class="sRow block">' + seg("set-theme", "data-theme-value", state.theme, [["lounge", t("themeLounge")], ["classic", t("themeClassic")]]) + '</div>') +
     group(t("language"), '<div class="sRow block">' + seg("set-lang", "data-lang", lang(), [["fr", "Français"], ["en", "English"]]) + '</div>') +
     group(t("comfort"), toggleRow("sound", t("sound"), t("soundHint")) + toggleRow("haptics", t("haptics"), t("hapticsHint")) + toggleRow("wakeLock", t("wake"), t("wakeHint"))) +
@@ -3149,6 +3152,7 @@ function onClick(e) {
     case "chrono-toggle": toggleChronoPause(); break;
     case "share-card": openShareCard(); return;
     case "ask-full-reset": ui.modal = { kind: "reset" }; break;
+    case "switch-mode": if (window.KillerModes) window.KillerModes.showGate(); return;
     case "confirm-full-reset": fullReset(); ui.modal = null; ui.activeTab = "play"; toast(t("tResetDone")); vibrate([20, 30, 20]); break;
     case "share-card-send": sendShareCard(); return;
     case "show-spotlight": ui.spotlight = { id: el.getAttribute("data-id"), fresh: true }; break;
