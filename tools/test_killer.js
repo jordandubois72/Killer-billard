@@ -37,6 +37,11 @@ g.startRound(); ok(g.players.every((x) => x.lives === 3 && !x.out) && g.round ==
 g = mk(3); afterBreak(g); r = potShot(g, 5);
 ok(r.rerack && g.onTable().length === 15 && g.ball(8) && !g.ball(8).potted, "plus aucune boule : on remet le triangle avec une nouvelle 8");
 
+for (const n of [2, 3, 4]) {
+  g = mk(n); afterBreak(g); let prev = null, twice = 0;
+  for (let i = 0; i < 60; i++) { if (g.cur === prev) twice++; prev = g.cur; only(g, [3, 4]); put(g, 3, 400, 150); put(g, 4, 100, 150); put(g, 0, 60, 900); g.players.forEach((p) => { p.lives = 9; }); g.shoot(-Math.PI / 2, 0.3, 0); run(g); }
+  ok(twice === 0, `${n} joueurs, 60 coups : personne ne joue deux fois de suite`);
+}
 console.log("5. Ordi contre ordi");
 for (const lv of ["hard", "normal", "easy"]) {
   g = new Killer({ players: ["A", "B", "C", "D"].map((n) => ({ name: n, bot: lv })) });

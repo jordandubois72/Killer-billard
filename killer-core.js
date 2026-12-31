@@ -157,7 +157,7 @@ Killer.prototype.startRound = function () {
   this.players.forEach(function (p) { p.lives = START_LIVES; p.out = false; });
   this.balls = [{ n: 0, x: W / 2, y: L * 0.8, vx: 0, vy: 0, potted: false }].concat(this.rackBalls());
   this.phase = "aim"; this.isBreak = true; this.ballInHand = true; this.kitchenOnly = true;
-  this.winner = null; this.tour = 0; this.shot = null; this.last = null; this.shots = 0;
+  this.winner = null; this.tour = 0; this.shot = null; this.last = null; this.shots = 0; this.lastShooter = null;
   this.newTour();
 };
 Killer.prototype.alive = function () { return this.players.filter(function (p) { return !p.out; }); };
@@ -166,6 +166,8 @@ Killer.prototype.current = function () { return this.byId(this.cur); };
 Killer.prototype.newTour = function () {
   this.tour++;
   this.order = shuffle(this.alive().map(function (p) { return p.id; }), this.rng);
+  // jamais deux fois de suite le même tireur d'un tour à l'autre
+  if (this.order.length > 1 && this.order[0] === this.lastShooter) { var t0 = this.order[0]; this.order[0] = this.order[1]; this.order[1] = t0; }
   this.played = [];
   this.cur = this.order.shift();
 };
@@ -253,7 +255,7 @@ Killer.prototype.resolve = function () {
     var w = alive[0] || p;
     w.wins++; this.winner = w.id; res.winner = w.id; this.phase = "roundEnd";
   } else if (!res.rebreak) {
-    this.played.push(p.id);
+    this.played.push(p.id); this.lastShooter = p.id;
     var self = this;
     this.order = this.order.filter(function (id) { return !self.byId(id).out; });
     if (!this.order.length) this.newTour(); else this.cur = this.order.shift();
@@ -262,7 +264,7 @@ Killer.prototype.resolve = function () {
   return res;
 };
 Killer.prototype.snapshot = function () {
-  var keys = ["players", "round", "balls", "phase", "isBreak", "ballInHand", "kitchenOnly", "winner", "tour", "order", "played", "cur", "shots"], o = {}, self = this;
+  var keys = ["players", "round", "balls", "phase", "isBreak", "ballInHand", "kitchenOnly", "winner", "tour", "order", "played", "cur", "shots", "lastShooter"], o = {}, self = this;
   keys.forEach(function (k) { o[k] = self[k]; });
   return JSON.parse(JSON.stringify(o));
 };

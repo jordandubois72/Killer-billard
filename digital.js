@@ -5,6 +5,7 @@ var K = window.KillerCore;
 var W = K.W, L = K.L, R = K.R, RAIL = 50;
 var STORE = "killer_digital_v1", LASTMODE = "killer_mode_last";
 var IMG = window.CHAR_IMAGES || {};
+var KIT = window.KillerKit || {};
 var COLORS = { 1: "#F2B705", 2: "#1F4FB8", 3: "#D2261B", 4: "#5B2A86", 5: "#EE6A12", 6: "#127A3C", 7: "#7B1E1E", 8: "#111111" };
 var BOT_NAMES = ["Doc", "Calamity", "Django", "Buck", "Sundance", "Billy", "Jesse"];
 function ballColor(n) { return COLORS[n > 8 ? n - 8 : n] || "#fff"; }
@@ -63,13 +64,22 @@ function bullet(spent) {
   return '<svg class="kBullet' + (spent ? " spent" : "") + '" width="9" height="20" viewBox="0 0 9 20" aria-hidden="true"><path d="M4.5 0.6C2.3 2.4 1.2 4.6 1.2 7.2V8h6.6v-.8C7.8 4.6 6.7 2.4 4.5.6z" class="bTip"/>' +
     '<rect x="1" y="8.4" width="7" height="9.6" rx=".8" class="bCase"/><rect x=".5" y="17.6" width="8" height="1.9" rx=".6" class="bRim"/></svg>';
 }
-function bullets(n, max) { var s = ""; max = Math.max(max || 3, n); for (var i = 0; i < max; i++) s += bullet(i >= n); return '<span class="kBullets">' + s + '</span>'; }
+function bullets(n, max, fx) {
+  var slots = Math.max(max || 3, n), s = "";
+  for (var i = 0; i < slots; i++) {
+    var spent = i >= n, cls = "bSlot" + (spent ? " spent" : "") + (fx === "down" && i === n ? " just" : "") + (fx === "up" && i === n - 1 ? " gain" : "");
+    s += '<span class="' + cls + '">' + (KIT.bullet ? KIT.bullet(spent) : bullet(spent)) + '</span>';
+  }
+  return '<span class="lives">' + s + '</span>';
+}
 function star(size, color) {
+  if (KIT.sheriffStar) return KIT.sheriffStar(size, color);
   var pts = [];
   for (var i = 0; i < 12; i++) { var r = i % 2 === 0 ? 11 : 5.2, a = -Math.PI / 2 + i * Math.PI / 6; pts.push((12 + r * Math.cos(a)).toFixed(2) + "," + (12 + r * Math.sin(a)).toFixed(2)); }
   return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true"><polygon points="' + pts.join(" ") + '" fill="' + color + '"/><circle cx="12" cy="12" r="2.6" fill="rgba(0,0,0,.35)"/></svg>';
 }
 function crown(size) {
+  if (KIT.crown) return KIT.crown(size, "inline");
   return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 4l4.5 8L21 8l-2 11H5z" fill="#E2B64C" stroke="#7a4f12" stroke-width="1.4" stroke-linejoin="round"/><circle cx="12" cy="4" r="1.6" fill="#f6e3a4"/><path d="M6 16h12" stroke="#7a4f12" stroke-width="1.2"/></svg>';
 }
 function portrait(ch, cls) {
@@ -218,7 +228,7 @@ function roundRect(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcT
 /* =================================================================
    DIGITAL MODE : même charpente que l'IRL (Jouer, Légendes, Aide, Réglages)
    ================================================================= */
-var root = null, tab = "play", phase = "setup", game = null, deal = null, legTab = "mur", nameDraft = "", confirmReset = false;
+var lastKey = "", root = null, tab = "play", phase = "setup", game = null, deal = null, legTab = "mur", nameDraft = "", confirmReset = false;
 function openDigital() {
   if (!root) { root = el('<div id="kd" class="kd"></div>'); document.body.appendChild(root); bindRoot(); }
   root.hidden = false; document.body.classList.add("kLock");
@@ -255,7 +265,8 @@ function hero() {
     '<h1 class="logo">Killer</h1><div class="logoSub"><span></span>Digital<span></span></div></header>';
 }
 function nav() {
-  var items = [["play", "Jouer", cues(24)], ["legends", "Légendes", star(24, "currentColor")], ["help", "Aide", lens(24)], ["settings", "Réglages", gear(24)]];
+  var ic = function (f, alt) { return KIT[f] ? KIT[f](24, "currentColor") : alt; };
+  var items = [["play", "Jouer", ic("cues", cues(24))], ["legends", "Légendes", star(24, "currentColor")], ["help", "Aide", ic("search", lens(24))], ["settings", "Réglages", ic("gear", gear(24))]];
   return '<nav class="nav kdNav">' + items.map(function (it) {
     var on = tab === it[0];
     return '<button class="navBtn' + (on ? " on" : "") + '" data-tab="' + it[0] + '"' + (on ? ' aria-current="page"' : "") + '><span class="navIco">' + it[2] + '</span><span class="navLabel">' + it[1] + '</span></button>';
@@ -270,7 +281,11 @@ function renderApp() {
   else if (tab === "settings") { header = topBar("Réglages"); body = renderSettings(); }
   else if (phase === "deal") { header = topBar('<span class="tbLogo">Killer</span>', '<button class="iconBtn" data-act="setup" aria-label="Retour">' + ICON_BACK + '</button>'); body = renderDeal(); }
   else { header = hero(); body = renderSetup(); }
-  root.innerHTML = '<div class="kdScroll"><div class="shell">' + header + '<main class="screen">' + body + '</main></div></div>' + nav();
+  var key = tab + ":" + phase + ":" + (tab === "legends" ? legTab : "") + ":" + (deal ? deal.idx : "");
+  var still = key === lastKey; lastKey = key;
+  var sc = $(".kdScroll", root), top = still && sc ? sc.scrollTop : 0;
+  root.innerHTML = '<div class="kdScroll' + (still ? " still" : "") + '"><div class="shell">' + header + '<main class="screen">' + body + '</main></div></div>' + nav();
+  if (top) $(".kdScroll", root).scrollTop = top;
   if (phase === "deal" && tab === "play") afterDealRender();
 }
 
@@ -327,31 +342,37 @@ function startDeal() {
 function renderDeal() {
   var p = deal.players[deal.idx];
   if (!p) {
-    return '<p class="kDealK">Tout le monde est prêt</p><h2 class="kDealT">Les persos</h2>' +
-      '<div class="kRoster">' + deal.players.map(function (q, i) {
-        return '<div class="kRosterCard" style="--d:' + i * 70 + 'ms"><span class="kCard up">' + cardFace(q.char, q.name) + '</span>' + bullets(3) + '</div>'; }).join("") + '</div>' +
-      '<button class="btn btnPrimary btnLg" data-act="start">C\'est parti</button>';
+    return '<p class="lead center">Chacun a son perso pour la partie.</p><div class="dealGrid">' + deal.players.map(function (q, i) {
+      return '<div class="dealt pop" style="animation-delay:' + (i * 0.09).toFixed(2) + 's"><div class="dealtCard"><div class="cardArtWrap">' + (KIT.cardArt ? KIT.cardArt(q.char, q.name, false) : cardFace(q.char, q.name)) + '</div></div></div>';
+    }).join("") + '</div><button class="btn btnPrimary btnLg" data-act="start">C\'est parti</button>';
   }
+  var steps = deal.players.map(function (q, i) { return '<span class="step' + (i < deal.idx ? " done" : (i === deal.idx ? " now" : "")) + '"></span>'; }).join("");
   var cards = deal.pool.map(function (c, i) {
-    return '<button class="kCard pick" data-act="pick-card" data-i="' + i + '" style="--d:' + i * 50 + 'ms" aria-label="Carte face cachée">' +
-      '<span class="kCardIn"><span class="kCardSide back">' + cardBack() + '</span><span class="kCardSide front">' + cardFace(c, K.ANIMALS[c - 1]) + '</span></span></button>'; }).join("");
-  return '<p class="kDealK">Pioche ' + (deal.idx + 1) + ' sur ' + deal.players.length + '</p><h2 class="kDealT">' + esc(p.name) + '</h2>' +
-    '<p class="kDealS">' + (p.bot ? "L'ordi pioche sa carte…" : "Choisis une carte : c'est ton perso pour la partie.") + '</p>' +
-    '<div class="kCards n' + deal.pool.length + '">' + cards + '</div><div class="kDealNext"></div>';
+    var up = deal.flipped === i;
+    return '<button class="slot deal" data-act="pick-card" data-i="' + i + '" style="--d:' + i * 45 + 'ms" aria-label="Carte face cachée"' + (deal.flipped !== null ? " disabled" : "") + '>' +
+      '<div class="cardPerspective"><div class="cardInner' + (up ? " up" : "") + '"><div class="cardFaceBase cardBackFace">' + (KIT.cardBack ? KIT.cardBack() : cardBack()) + '</div>' +
+      '<div class="cardFaceBase cardFrontFace"><div class="cardArtWrap">' + (KIT.cardArt ? KIT.cardArt(c, null, false) : cardFace(c)) + '</div></div></div></div></button>';
+  }).join("");
+  return '<div class="dealHead"><div class="steps">' + steps + '</div><h2 class="dealWho">' + (p.bot ? esc(p.name) + " pioche sa carte" : "Au tour de " + esc(p.name) + " de choisir sa carte") + '</h2>' +
+    '<p class="hint center">' + (p.bot ? "L'ordi choisit…" : "Touche une carte face cachée") + '</p></div><div class="cardGrid">' + cards + '</div>';
 }
-function afterDealRender() { var p = deal && deal.players[deal.idx]; if (p && p.bot && deal.flipped === null) later(function () { pickCard(Math.floor(Math.random() * deal.pool.length)); }, 900); }
+function afterDealRender() { var p = deal && deal.players[deal.idx]; if (p && p.bot && deal.flipped === null) later(function () { pickCard(Math.floor(Math.random() * deal.pool.length)); }, 1000); }
 function pickCard(i) {
   if (!deal || deal.flipped !== null) return;
-  deal.flipped = i; deal.players[deal.idx].char = deal.pool[i];
+  var c = deal.pool[i], p = deal.players[deal.idx];
+  deal.flipped = i; p.char = c;
   audio(); gunshot(); buzz([10, 30, 10]);
-  var b = $('.kCard.pick[data-i="' + i + '"]', root); if (b) b.classList.add("up");
-  $$(".kCard.pick", root).forEach(function (c) { if (c !== b) c.classList.add("dim"); });
-  var s = $(".kDealS", root); if (s) s.textContent = "Ton perso : " + K.ANIMALS[deal.pool[i] - 1];
-  var nx = $(".kDealNext", root);
-  if (nx) nx.innerHTML = '<button class="btn btnPrimary btnLg enter" data-act="deal-next">' + (deal.idx + 1 < deal.players.length ? "Joueur suivant" : "Voir les persos") + '</button>';
-  if (deal.players[deal.idx].bot) later(dealNext, 1300);
+  var slot = $('.slot[data-i="' + i + '"] .cardInner', root); if (slot) slot.classList.add("up");
+  $$(".slot.deal", root).forEach(function (b) { b.disabled = true; });
+  later(function () {
+    var ov = el('<div class="overlay heroOverlay kdHeroOv"><div class="rays" aria-hidden="true"></div><p class="spotKicker">' + esc(p.name) + '</p>' +
+      '<div class="bigCard zoomIn">' + (KIT.cardArt ? KIT.cardArt(c, K.ANIMALS[c - 1], false) : cardFace(c, K.ANIMALS[c - 1])) + '</div>' +
+      '<button class="btn btnPrimary heroBtn" data-act="deal-next">' + (deal.idx + 1 < deal.players.length ? "Continuer" : "Voir les persos") + '</button></div>');
+    root.appendChild(ov);
+    if (p.bot) later(dealNext, 1700);
+  }, 550);
 }
-function dealNext() { if (!deal || deal.flipped === null) return; deal.pool.splice(deal.flipped, 1); deal.flipped = null; deal.idx++; clearTimers(); renderApp(); }
+function dealNext() { if (!deal || deal.flipped === null) return; $$(".kdHeroOv", root).forEach(function (o) { o.remove(); }); deal.pool.splice(deal.flipped, 1); deal.flipped = null; deal.idx++; clearTimers(); renderApp(); }
 
 /* ---------- Légendes ---------- */
 function statList() { return Object.keys(store.wins).map(function (k) { return store.wins[k]; }).filter(function (s) { return s.w > 0; }).sort(function (a, b) { return (b.w - a.w) || a.name.localeCompare(b.name); }); }
@@ -419,7 +440,7 @@ function renderSettings() {
     group("Mes données", '<div class="sRow"><div class="sText"><div class="sLabel">Statistiques digitales</div><div class="sHint">' + statList().length + ' joueur(s) au Mur · ' + (store.rounds || 0) + ' manche(s) jouée(s). Séparées de tes soirées IRL.</div></div></div>' +
       '<div class="sRow block">' + (confirmReset ? '<div class="confirm"><p class="hint">Effacer le Mur et le classement du Digital Mode ? Tes soirées IRL ne bougent pas.</p><div class="btnPair"><button class="btn btnDanger" data-act="reset-yes">Effacer</button><button class="btn btnSecondary" data-act="reset-no">Annuler</button></div></div>'
         : '<button class="btn btnText danger" data-act="reset-ask">Effacer les statistiques digitales</button>') + '</div>') +
-    '<p class="kdVer">Killer · Digital Mode · v4.2</p>';
+    '<p class="kdVer">Killer · Digital Mode · v4.3</p>';
 }
 /* ---------- La partie ---------- */
 var cv, ctx, felt = null, scale = 1, ox = 0, oy = 0, dpr = 1, raf = 0, lastT = 0;
@@ -442,7 +463,7 @@ function buildGame() {
   bindGameInput(); renderHud(); resize(); startLoop();
   if (window.ResizeObserver) { var ro = new ResizeObserver(function () { if (phase === "game" && game) resize(); }); ro.observe($(".kTable", root)); }
 }
-function renderHud() {
+function renderHud(fx) {
   if (!game) return;
   var rd = $(".kRound", root);
   if (rd) { rd.querySelector("b").textContent = "Manche " + game.round; rd.querySelector("span").textContent = game.isBreak ? "La casse" : "Tour " + game.tour; }
@@ -451,7 +472,7 @@ function renderHud() {
   strip.innerHTML = game.players.map(function (p) {
     var cur = p.id === game.cur && game.phase !== "roundEnd", done = game.played && game.played.indexOf(p.id) >= 0;
     return '<div class="kChip' + (cur ? " cur" : "") + (p.out ? " out" : "") + (done && !p.out ? " done" : "") + (p.lives === 1 && !p.out ? " last" : "") + '" data-id="' + p.id + '">' +
-      portrait(p.char, "kpChip") + '<span class="kcName">' + esc(p.name) + '</span>' + bullets(p.lives, Math.min(maxL, 6)) + (p.out ? '<span class="kcX">' + ICON_X + '</span>' : "") + '</div>';
+      portrait(p.char, "kpChip") + '<span class="kcName">' + esc(p.name) + '</span>' + bullets(p.lives, Math.min(maxL, 6), fx && fx.id === p.id ? fx.kind : null) + (p.out ? '<span class="kcX">' + ICON_X + '</span>' : "") + '</div>';
   }).join("");
   var c = $(".kChip.cur", strip); if (c && c.scrollIntoView) { try { c.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); } catch (e) {} }
 }
@@ -459,23 +480,25 @@ function renderHud() {
 function beginTurn(first) {
   if (!game) return;
   busy = true; bot = null; spin = 0; drawSpinUi(); renderHud();
-  var p = game.current(), why = game.isBreak ? (first ? p.name + " casse" : "Rien n'est tombé : " + p.name + " recasse") : (game.ballInHand ? "Bille en main" : "Tour " + game.tour);
+  var p = game.current(), last = p.lives === 1;
+  var kicker = game.isBreak ? (first ? "La casse" : "Rien n'est tombé · on recasse") : "Tour " + game.tour;
   aim = aimToward();
-  var ov = el('<div class="kIntro"><div class="kIntroIn"><p class="kiWhy">' + esc(why) + '</p>' +
-    '<div class="kCard big flip' + (p.lives === 1 ? " last" : "") + '"><span class="kCardIn"><span class="kCardSide back">' + cardBack() + '</span><span class="kCardSide front">' + cardFace(p.char, p.name) + '</span></span></div>' +
-    '<p class="kiWho">' + (p.bot ? "Au tour de " + esc(p.name) : "À toi, " + esc(p.name) + "&nbsp;!") + '</p>' + bullets(p.lives) +
-    (p.lives === 1 ? '<p class="kiLast">Dernière cartouche</p>' : "") + '</div></div>');
+  var ov = el('<div class="overlay spot kdSpot"><div class="rays" aria-hidden="true"></div><p class="spotKicker">' + esc(kicker) + '</p>' +
+    '<div class="bigWrap' + (last ? " lastLife" : "") + '"><div class="bigCard zoomIn">' + (KIT.cardArt ? KIT.cardArt(p.char, null, false) : cardFace(p.char)) + '</div>' + (last ? '<span class="lastTag">Dernière balle !</span>' : "") + '</div>' +
+    '<h2 class="spotName">' + esc(p.name) + '</h2>' +
+    '<div class="spotTools"><div class="spotLives">' + bullets(p.lives) + '<span>' + p.lives + (p.lives > 1 ? " vies restantes" : " vie restante") + '</span></div></div>' +
+    '<p class="spotHint">' + (p.bot ? "L'ordi se prépare…" : "Touche pour jouer") + '</p></div>');
   root.querySelector(".kGame").appendChild(ov);
-  requestAnimationFrame(function () { requestAnimationFrame(function () { ov.classList.add("on"); }); });
-  later(function () { gunshot(); buzz([8, 30, 8]); }, 380);
+  later(function () { gunshot(); buzz([8, 30, 8]); }, 250);
+  var closed = false;
   var close = function () {
-    if (!ov.parentNode) return;
-    ov.classList.add("off"); later(function () { ov.remove(); }, 260);
+    if (closed) return; closed = true;
+    ov.classList.add("closing"); later(function () { ov.remove(); }, 300);
     busy = false;
     if (!p.bot && game.ballInHand) showPop(game.kitchenOnly ? "Place la blanche derrière la ligne" : "Bille en main : déplace la blanche", "info", 2200);
   };
   ov.addEventListener("click", close);
-  later(close, p.bot ? 1500 : 1900);
+  later(close, p.bot ? 1900 : 3200);
 }
 function showPop(text, kind, ms, sub) {
   var pop = $(".kPop", root); if (!pop) return;
@@ -484,11 +507,16 @@ function showPop(text, kind, ms, sub) {
   void pop.offsetWidth; pop.classList.add("show");
   clearTimeout(pop._t); pop._t = setTimeout(function () { pop.classList.remove("show"); }, ms || 1500);
 }
+function chipFx(id, kind) {
+  renderHud(kind === "down" || kind === "up" ? { id: id, kind: kind } : null);
+  var c = $('.kChip[data-id="' + id + '"]', root); if (!c) return;
+  c.classList.remove("fx-down", "fx-up"); void c.offsetWidth; c.classList.add(kind === "up" ? "fx-up" : "fx-down");
+}
 function afterShot(res) {
-  renderHud();
+  if (res.delta < 0 || res.out) chipFx(res.id, "down"); else if (res.delta > 0) chipFx(res.id, "up"); else renderHud();
   var p = game.byId(res.id), wait = 1500;
   if (res.rebreak) { showPop("Rien à la casse", "info", 1300, "Tu recasses"); }
-  else if (res.out) { showPop(p.name + " est éliminé", "ko", 1900, bullets(0)); gunshot(); buzz([40, 50, 40]); wait = 2000; }
+  else if (res.out) { showPop(p.name, "out", 2000, '<em class="stamp stampIn kdStamp">Éliminé</em>'); gunshot(); buzz([40, 50, 40]); wait = 2100; }
   else if (res.eight && res.delta > 0) { showPop("La 8 ! +1 vie", "eight", 1600, bullets(p.lives)); blip(660, 0.15, 0.2); blip(880, 0.25, 0.2, "sine", null, 0.12); }
   else if (res.eight) { showPop("La 8… mais la blanche aussi", "info", 1600, bullets(p.lives)); }
   else if (res.delta < 0) { showPop(res.scratch ? "Blanche dans le trou" : "Ratée", "ko", 1500, "−1 vie " + bullets(p.lives)); gunshot(); buzz(40); }
@@ -507,16 +535,15 @@ function showRoundEnd() {
     store.wins[k] = rec;
   });
   store.rounds = (store.rounds || 0) + 1; saveStore();
-  var table = game.players.slice().sort(function (a, b) { return b.wins - a.wins; }).map(function (p) {
-    return '<li class="' + (p.id === w.id ? "win" : "") + '">' + portrait(p.char, "xs") + '<span>' + esc(p.name) + '</span><b>' + p.wins + '</b></li>'; }).join("");
-  var ov = el('<div class="kEnd"><div class="kRays" aria-hidden="true"></div><div class="kEndIn">' +
-    '<p class="kiWhy">Fin de la manche ' + game.round + '</p>' +
-    '<div class="kCard big up winner"><span class="kCrown">' + crown(44) + '</span>' + cardFace(w.char, w.name) + '</div>' +
-    '<h2>' + esc(w.name) + ' remporte la manche&nbsp;!</h2>' +
+  var table = game.players.slice().sort(function (a, b) { return b.wins - a.wins; }).map(function (p, i) {
+    return '<li class="enter' + (p.id === w.id ? " win" : "") + '" style="--d:' + (500 + i * 60) + 'ms">' + portrait(p.char, "xs") + '<span>' + esc(p.name) + '</span><b>' + p.wins + '</b></li>'; }).join("");
+  var ov = el('<div class="overlay winBg kdWin">' + (KIT.confetti ? KIT.confetti() : "") +
+    '<div class="winCard pop">' + (KIT.corners ? KIT.corners() : "") +
+    '<div class="winAvWrap"><div class="rays small" aria-hidden="true"></div><span class="av winAv" style="width:112px;height:112px"><span class="avClip">' + (IMG[w.char] ? '<img src="' + IMG[w.char] + '" alt="" class="charImg"/>' : "") + '</span><span class="avCrown">' + crown(46) + '</span></span></div>' +
+    '<h2 class="winName">' + esc(w.name) + '</h2><p class="winSub">remporte la manche ' + game.round + '</p>' +
     '<ol class="kScore">' + table + '</ol>' +
-    '<div class="kBtns"><button class="kBtn" data-act="next-round">Manche suivante</button><button class="kBtn ghost" data-act="end-night">Terminer la partie</button></div></div></div>');
+    '<button class="btn btnPrimary btnLg" data-act="next-round">Manche suivante</button><button class="btn btnText" data-act="end-night">Terminer la partie</button></div></div>');
   root.querySelector(".kGame").appendChild(ov);
-  requestAnimationFrame(function () { ov.classList.add("on"); });
   gunshot(); blip(523, 0.18, 0.2, "sine", null, 0.15); blip(659, 0.18, 0.2, "sine", null, 0.3); blip(784, 0.35, 0.22, "sine", null, 0.45); buzz([30, 60, 30]);
 }
 function quitAsk() {
@@ -799,7 +826,7 @@ function bindRoot() {
     else if (act === "quit") quitAsk();
     else if (act === "quit-yes") backToSetup();
     else if (act === "quit-no") $$(".kModal", root).forEach(function (m) { m.remove(); });
-    else if (act === "next-round") { $$(".kEnd", root).forEach(function (m) { m.remove(); }); game.startRound(); beginTurn(true); }
+    else if (act === "next-round") { $$(".kdWin", root).forEach(function (m) { m.remove(); }); game.startRound(); beginTurn(true); }
     else if (act === "end-night") { backToSetup(); kToast("Partie terminée : les manches sont au Mur des Légendes"); }
     else if (act === "spin") toggleSpin();
     else if (act === "spin-reset") { spin = 0; drawSpinUi(); }

@@ -987,7 +987,7 @@ function vibrate(pattern) {
 }
 
 /* ================= Stockage fiable, sauvegardes, export ================= */
-var APP_VERSION = "4.0";
+var APP_VERSION = "4.3";
 var DB_KEY = "killer_db_v2";
 var BACKUPS_KEY = "killer_backups_v2";
 var LEGACY_KEYS = { session: "killer_session_v3", stats: "killer_stats_v1", rulebook: "killer_rulebook_v1" };
@@ -3358,6 +3358,12 @@ function boot() {
     }
   } catch (e) {}
 }
+
+// Dessins partagés avec le Digital Mode (même charpente, mêmes icônes)
+window.KillerKit = {
+  sheriffStar: sheriffStar, cues: svgIconCues, search: svgIconSearch, gear: svgIconGear, book: svgIconBook, crown: crownSvg, bullet: bulletSvg,
+  cardArt: cardArtHtml, cardBack: function () { return cardBackHtml("lounge"); }, corners: corners, confetti: confettiHtml
+};
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
 else boot();

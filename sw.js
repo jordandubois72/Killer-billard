@@ -1,5 +1,5 @@
 /* Service worker Killer : fonctionne hors-ligne après la première visite. */
-const CACHE = "killer-c19982a2";
+const CACHE = "killer-8421f521";
 const FONTS = "killer-fonts";
 const ASSETS = ["./", "index.html", "app.css", "images.js", "app.js", "digital.css", "killer-core.js", "digital.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
