@@ -14,6 +14,12 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="app.css">
+<script>
+/* iPhone, appli installée : iOS annonce une page plus courte que l'écran (il oublie la barre d'état). On reprend la vraie hauteur. */
+(function(){var d=document.documentElement;function f(){var h=d.clientHeight,s=screen.height,g=s-h;
+if(navigator.standalone===true&&innerWidth===screen.width&&g>0&&g<80)d.style.setProperty("--H",s+"px");else d.style.removeProperty("--H")}
+f();["resize","orientationchange","pageshow"].forEach(function(e){addEventListener(e,f)})})();
+</script>
 </head>
 <body>
 <div id="app"></div>
