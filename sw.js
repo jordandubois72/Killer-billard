@@ -1,7 +1,7 @@
 /* Service worker Killer : fonctionne hors-ligne après la première visite. */
-const CACHE = "killer-7e4ff930";
+const CACHE = "killer-a2b575fe";
 const FONTS = "killer-fonts";
-const ASSETS = ["./", "index.html", "app.css", "images.js", "app.js", "pool.css", "pool-core.js", "pool-ui.js", "manifest.webmanifest",
+const ASSETS = ["./", "index.html", "app.css", "images.js", "app.js", "digital.css", "killer-core.js", "digital.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
   "fonts/sancreek.woff2", "fonts/rye.woff2", "fonts/barlow-condensed-600.woff2", "fonts/barlow-condensed-700.woff2", "fonts/barlow-400.woff2", "fonts/barlow-500.woff2", "fonts/barlow-600.woff2"];
 
